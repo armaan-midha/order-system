@@ -49,6 +49,10 @@ class Refund(SQLModel, table=True):
     reason: str
     status: str = "Pending"
 
+class RefundCreate(SQLModel):
+    order_id: int = Field(ge=1, le=2**31 - 1)
+    amount: float = Field(gt=0)
+    reason: str
 
 def create_tables():
     """Create any missing tables. Existing tables are left as they are."""
