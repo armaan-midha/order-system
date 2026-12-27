@@ -1,46 +1,43 @@
-from fastapi import FastAPI, HTTPException, status
+from contextlib import asynccontextmanager
+from typing import List
 
-app = FastAPI()
+from fastapi import Depends, FastAPI, HTTPException, Path, status
+from sqlmodel import Session, select
 
-order_list = [
-    {
-        "order_id": 101,
-        "customer": "Aarav Sharma",
-        "items": ["Wireless Mouse", "USB-C Cable"],
-        "total_amount": 1499.00,
-        "status": "Delivered"
-    },
-    {
-        "order_id": 102,
-        "customer": "Priya Patel",
-        "items": ["Mechanical Keyboard"],
-        "total_amount": 4500.00,
-        "status": "Shipped"
-    },
-    {
-        "order_id": 103,
-        "customer": "Rohan Verma",
-        "items": ["Laptop Stand", "Webcam"],
-        "total_amount": 3250.00,
-        "status": "Pending"
-    }
-]
+from database import Order, create_tables, get_session
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    create_tables()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+
+MAX_ID = 2**31 - 1  # largest value a Postgres integer column can hold
 
 
 @app.get("/")
 async def root():
     return {"message": "Hello World"}
 
-@app.get("/orders")
-async def get_orders():
-    return order_list
 
-@app.get("/orders/{order_id}")
-async def get_order_by_id(order_id:int):
-    for order in order_list:
-        if order["order_id"] == order_id:
-            return order
-    raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, 
+# Plain `def`, not `async def`, because these database calls block.
+@app.get("/orders", response_model=List[Order])
+def get_orders(session: Session = Depends(get_session)):
+    return session.exec(select(Order).order_by(Order.id)).all()
+
+
+@app.get("/orders/{order_id}", response_model=Order)
+def get_order_by_id(
+    order_id: int = Path(ge=1, le=MAX_ID),
+    session: Session = Depends(get_session),
+):
+    order = session.get(Order, order_id)
+    if order is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Order {order_id} not found",
         )
+    return order
